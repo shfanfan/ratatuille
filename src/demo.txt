@@ -1,0 +1,162 @@
+#include <Arduino.h>
+
+#include <ESP32Servo.h>
+
+Servo servo1;
+Servo servo2; 
+
+int pos1 = 0;  
+int pos2 = 0;  
+
+int servo1Pin = D1;
+int servo2Pin = D4;
+
+
+void setup() {
+	// Allow allocation of all timers
+	ESP32PWM::allocateTimer(0);
+	ESP32PWM::allocateTimer(1);
+	ESP32PWM::allocateTimer(2);
+	ESP32PWM::allocateTimer(3);
+
+	servo1.setPeriodHertz(100);    // standard 50 hz servo
+
+	servo1.attach(servo1Pin, 1000, 2000);
+  servo2.attach(servo2Pin, 1200, 1800);
+
+}
+
+void loop() {
+
+	for (pos1 = 0; pos1 <= 180; pos1 += 1) { // goes from 0 degrees to 180 degrees
+		// in steps of 1 degree
+		servo1.write(pos1);    
+    servo2.write(180-pos1);    
+		delay(5);             
+	}
+	for (pos1 = 180; pos1 >= 0; pos1 -= 1) { 
+		servo1.write(pos1);    
+    servo2.write(180-pos1);    
+		delay(5);             
+	}
+}
+
+
+
+
+
+
+----------------------------------------------------------------------------------------
+
+#include <WiFi.h>
+#include <WebServer.h>
+#include <ESP32Servo.h>
+
+// --- הגדרות ---
+const char* ssid = "ratatuille";
+const char* password = "remy1234";
+
+// הפינים המולחמים שלך
+int servo1Pin = D1; 
+int servo2Pin = D4;
+
+Servo servo1;
+Servo servo2;
+WebServer server(80);
+
+bool isRunning = true;
+int speedFactor = 50;
+int minLimit = 20;
+int maxLimit = 160;
+float currentPos = 90;
+float targetPos = 90;
+
+unsigned long lastMoveTime = 0;
+unsigned long waitStartTime = 0;
+unsigned long waitDuration = 0;
+bool isWaiting = false;
+
+void setNextRandomTarget() {
+  if (maxLimit <= minLimit) maxLimit = minLimit + 20;
+  float newTarget;
+  do {
+    newTarget = random(minLimit, maxLimit + 1);
+  } while (abs(newTarget - currentPos) < 40);
+  
+  targetPos = newTarget;
+  waitDuration = random(500, 2000);
+  isWaiting = false;
+}
+
+void handleRoot() {
+  String html = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width, initial-scale=1.0'>";
+  html += "<style>body{font-family:sans-serif; text-align:center; background:#1a1a1a; color:white; padding:20px;}";
+  html += ".btn{padding:15px; width:45%; margin:5px; border-radius:10px; border:none; font-weight:bold; color:white;}";
+  html += ".on{background:#27ae60;} .off{background:#c0392b;}";
+  html += "input{width:90%; margin:20px 0; accent-color:#f1c40f;}</style></head><body>";
+  html += "<h1>🧀 Ratatuille</h1>";
+  html += "<button class='btn on' onclick=\"fetch('/start')\">START</button>";
+  html += "<button class='btn off' onclick=\"fetch('/stop')\">STOP</button>";
+  html += "<div>Speed: <input type='range' min='10' max='100' value='"+String(speedFactor)+"' onchange=\"fetch('/speed?val='+this.value)\"></div>";
+  html += "<div>Range: <input type='range' min='0' max='180' onchange=\"fetch('/range?val='+this.value)\"></div>";
+  html += "</body></html>";
+  server.send(200, "text/html", html);
+}
+
+void setup() {
+  // אנחנו מפעילים סריאל רק לשנייה כדי לראות שהכל עלה, ואז משחררים את הפין
+  Serial.begin(115200);
+  delay(2000);
+  Serial.println("Starting...");
+
+  ESP32PWM::allocateTimer(0);
+  ESP32PWM::allocateTimer(1);
+  
+  servo1.setPeriodHertz(50);
+  servo2.setPeriodHertz(50);
+  
+  // צימוד הסרוואים לפינים המולחמים
+  servo1.attach(servo1Pin, 500, 2400);
+  servo2.attach(servo2Pin, 500, 2400);
+
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(ssid, password);
+
+  // סגירת ה-Serial כדי לשחרר את פין D1 לטובת הסרוו
+  Serial.flush();
+  Serial.end(); 
+
+  server.on("/", handleRoot);
+  server.on("/start", []() { isRunning = true; server.send(200); });
+  server.on("/stop", []() { isRunning = false; server.send(200); });
+  server.on("/speed", []() { speedFactor = server.arg("val").toInt(); server.send(200); });
+  
+  server.begin();
+  setNextRandomTarget();
+}
+
+void loop() {
+  server.handleClient();
+
+  if (isRunning) {
+    unsigned long now = millis();
+    if (isWaiting) {
+      if (now - waitStartTime >= waitDuration) setNextRandomTarget();
+    } else {
+      int moveDelay = map(speedFactor, 10, 100, 40, 2);
+      if (now - lastMoveTime > moveDelay) {
+        lastMoveTime = now;
+        if (currentPos < targetPos) currentPos += 1;
+        else if (currentPos > targetPos) currentPos -= 1;
+
+        servo1.write((int)currentPos);
+        servo2.write(180 - (int)currentPos);
+
+        if (abs(currentPos - targetPos) < 1) {
+          isWaiting = true;
+          waitStartTime = now;
+        }
+      }
+    }
+  }
+}

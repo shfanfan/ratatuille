@@ -1,0 +1,78 @@
+
+This directory is intended for PlatformIO Test Runner and project tests.
+
+Unit Testing is a software testing method by which individual units of
+source code, sets of one or more MCU program modules together with associated
+control data, usage procedures, and operating procedures, are tested to
+determine whether they are fit for use. Unit testing finds problems early
+in the development cycle.
+
+More information about PlatformIO Unit Testing:
+- https://docs.platformio.org/en/latest/advanced/unit-testing/index.html
+
+
+
+works:
+-------
+
+
+#include <WiFi.h>
+#include <WebServer.h>
+
+// הגדרות רשת
+const char* ssid = "ratatuille";
+const char* password = "remy1234"; 
+
+WebServer server(80);
+
+// דף HTML בסיסי לבדיקת שליחת פקודות
+void handleRoot() {
+  String html = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width, initial-scale=1.0'>";
+  html += "<style>body { font-family: sans-serif; text-align: center; padding: 20px; }";
+  html += "button { padding: 20px; width: 80%; margin: 10px; font-size: 18px; }</style></head><body>";
+  html += "<h1>Ratatuille Debug</h1>";
+  html += "<button onclick=\"fetch('/test?msg=START')\">Press START</button><br>";
+  html += "<button onclick=\"fetch('/test?msg=STOP')\">Press STOP</button><br>";
+  html += "<h3>Slider Test:</h3>";
+  html += "<input type='range' min='0' max='100' onchange=\"fetch('/test?msg=SliderVal_' + this.value)\">";
+  html += "</body></html>";
+  server.send(200, "text/html", html);
+}
+
+// פונקציה שתופסת את כל השינויים ומדפיסה לסריאל
+void handleTest() {
+  if (server.hasArg("msg")) {
+    String message = server.arg("msg");
+    Serial.print(">>> Web Update: ");
+    Serial.println(message);
+  }
+  server.send(200, "text/plain", "OK");
+}
+
+void setup() {
+  // אתחול סריאל - ב-XIAO וודא שאתה משתמש ב-115200
+  Serial.begin(115200);
+  delay(2000); 
+  Serial.println("\n--- Initializing XIAO Hotspot Test ---");
+
+  // הגדרת Hotspot
+  WiFi.mode(WIFI_AP);
+  if (WiFi.softAP(ssid, password)) {
+    Serial.println("Hotspot 'ratatuille' is UP");
+    Serial.print("IP Address: ");
+    Serial.println(WiFi.softAPIP());
+  } else {
+    Serial.println("Hotspot Setup FAILED");
+  }
+
+  // הגדרת נתיבים
+  server.on("/", handleRoot);
+  server.on("/test", handleTest);
+
+  server.begin();
+  Serial.println("Web Server is running. Waiting for commands...");
+}
+
+void loop() {
+  server.handleClient();
+}
